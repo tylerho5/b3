@@ -1,5 +1,6 @@
-import { join } from "node:path";
-import { existsSync, readFileSync } from "node:fs";
+import { dirname, isAbsolute, join, resolve } from "node:path";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { homedir } from "node:os";
 import {
   createTask,
   deleteTask,
@@ -172,6 +173,69 @@ export async function handleRequest(
     if (method === "DELETE") {
       deleteTask(app.db, id);
       return json({ ok: true });
+    }
+  }
+
+  // Filesystem browse (directory picker)
+  if (path === "/api/fs/browse" && method === "GET") {
+    const reqPath = url.searchParams.get("path");
+    const showHidden = url.searchParams.get("showHidden") === "1";
+    const target = reqPath && reqPath.length > 0 ? reqPath : homedir();
+    if (!isAbsolute(target)) {
+      return badRequest("path must be absolute");
+    }
+    const resolved = resolve(target);
+    let stat;
+    try {
+      stat = statSync(resolved);
+    } catch {
+      return badRequest(`path does not exist: ${resolved}`);
+    }
+    if (!stat.isDirectory()) {
+      return badRequest(`not a directory: ${resolved}`);
+    }
+    let entries: { name: string; isGitRepo: boolean }[];
+    try {
+      entries = readdirSync(resolved, { withFileTypes: true })
+        .filter((d) => d.isDirectory())
+        .filter((d) => showHidden || !d.name.startsWith("."))
+        .map((d) => ({
+          name: d.name,
+          isGitRepo: existsSync(join(resolved, d.name, ".git")),
+        }))
+        .sort((a, b) => a.name.localeCompare(b.name));
+    } catch (e) {
+      return badRequest((e as Error).message);
+    }
+    const parent = dirname(resolved);
+    return json({
+      path: resolved,
+      parent: parent === resolved ? null : parent,
+      entries,
+    });
+  }
+
+  // Git commits (commit dropdown)
+  if (path === "/api/git/commits" && method === "GET") {
+    const repo = url.searchParams.get("repo");
+    if (!repo || !isAbsolute(repo)) {
+      return badRequest("repo must be an absolute path");
+    }
+    const resolved = resolve(repo);
+    if (!existsSync(join(resolved, ".git"))) {
+      return badRequest("not a git repository");
+    }
+    const limit = clampInt(url.searchParams.get("limit"), 10, 1, 100);
+    const offset = clampInt(
+      url.searchParams.get("offset"),
+      0,
+      0,
+      Number.MAX_SAFE_INTEGER,
+    );
+    try {
+      return json(await listGitCommits(resolved, limit, offset));
+    } catch (e) {
+      return badRequest((e as Error).message);
     }
   }
 
@@ -546,6 +610,77 @@ export async function handleRequest(
   }
 
   return notFound();
+}
+
+function clampInt(
+  raw: string | null,
+  fallback: number,
+  min: number,
+  max: number,
+): number {
+  if (raw == null) return fallback;
+  const n = parseInt(raw, 10);
+  if (Number.isNaN(n)) return fallback;
+  return Math.min(max, Math.max(min, n));
+}
+
+interface CommitSummary {
+  sha: string;
+  shortSha: string;
+  subject: string;
+  body: string;
+  authorDate: string;
+  ageSeconds: number;
+}
+
+// Lists recent commits via `git log`. The format packs five fields per commit
+// separated by NUL (%x00); -z separates the commits themselves with NUL. Both
+// are safe against newlines/tabs in subjects and bodies. Requests limit+1 rows
+// so hasMore is known without a second count query.
+async function listGitCommits(
+  repo: string,
+  limit: number,
+  offset: number,
+): Promise<{ commits: CommitSummary[]; hasMore: boolean }> {
+  const proc = Bun.spawn(
+    [
+      "git",
+      "log",
+      `--skip=${offset}`,
+      "-n",
+      String(limit + 1),
+      "-z",
+      "--format=%H%x00%h%x00%s%x00%b%x00%aI",
+    ],
+    { cwd: repo, stdout: "pipe", stderr: "pipe" },
+  );
+  const code = await proc.exited;
+  const stdout = await new Response(proc.stdout).text();
+  const stderr = await new Response(proc.stderr).text();
+  if (code !== 0) {
+    if (/does not have any commits yet/.test(stderr)) {
+      return { commits: [], hasMore: false };
+    }
+    throw new Error(`git log failed: ${stderr.trim() || `exit ${code}`}`);
+  }
+  const raw = stdout.endsWith("\0") ? stdout.slice(0, -1) : stdout;
+  const tokens = raw.length === 0 ? [] : raw.split("\0");
+  const commits: CommitSummary[] = [];
+  for (let i = 0; i + 5 <= tokens.length; i += 5) {
+    const [sha, shortSha, subject, body, authorDate] = tokens.slice(i, i + 5);
+    commits.push({
+      sha,
+      shortSha,
+      subject,
+      body: body.trim(),
+      authorDate,
+      ageSeconds: Math.max(
+        0,
+        Math.round((Date.now() - Date.parse(authorDate)) / 1000),
+      ),
+    });
+  }
+  return { commits: commits.slice(0, limit), hasMore: commits.length > limit };
 }
 
 async function deliverPerSession(

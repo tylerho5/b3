@@ -1,5 +1,10 @@
 import { useEffect, useState } from "react";
-import type { Task, TaskInput } from "../types/shared";
+import type { Task, TaskInput, CommitSummary } from "../types/shared";
+import { api } from "../api/client";
+import { CommitDropdown } from "./CommitDropdown";
+import { DirectoryBrowserPopover } from "./DirectoryBrowserPopover";
+
+const PAGE = 10;
 
 export function TaskEditor({
   task,
@@ -16,6 +21,12 @@ export function TaskEditor({
 }) {
   const [draft, setDraft] = useState<TaskInput>(emptyDraft());
   const [saving, setSaving] = useState(false);
+  const [showBrowser, setShowBrowser] = useState(false);
+  const [commits, setCommits] = useState<CommitSummary[] | null>(null);
+  const [commitsHasMore, setCommitsHasMore] = useState(false);
+  const [commitsLoading, setCommitsLoading] = useState(false);
+  const [commitsLoadingMore, setCommitsLoadingMore] = useState(false);
+  const [commitsError, setCommitsError] = useState<string | null>(null);
 
   useEffect(() => {
     if (task) {
@@ -32,6 +43,56 @@ export function TaskEditor({
       setDraft(emptyDraft());
     }
   }, [task]);
+
+  // Debounced prefetch of the first commit page whenever baseRepo changes.
+  useEffect(() => {
+    setCommits(null);
+    setCommitsHasMore(false);
+    setCommitsError(null);
+    const repo = draft.baseRepo;
+    if (!repo) return;
+    const handle = setTimeout(() => {
+      setCommitsLoading(true);
+      api
+        .listCommits(repo, PAGE, 0)
+        .then((r) => {
+          setCommits(r.commits);
+          setCommitsHasMore(r.hasMore);
+        })
+        .catch((e) => setCommitsError(e.message))
+        .finally(() => setCommitsLoading(false));
+    }, 350);
+    return () => clearTimeout(handle);
+  }, [draft.baseRepo]);
+
+  const loadCommitsIfNeeded = () => {
+    const repo = draft.baseRepo;
+    if (!repo || commits !== null || commitsLoading) return;
+    setCommitsLoading(true);
+    setCommitsError(null);
+    api
+      .listCommits(repo, PAGE, 0)
+      .then((r) => {
+        setCommits(r.commits);
+        setCommitsHasMore(r.hasMore);
+      })
+      .catch((e) => setCommitsError(e.message))
+      .finally(() => setCommitsLoading(false));
+  };
+
+  const loadMoreCommits = () => {
+    const repo = draft.baseRepo;
+    if (!repo || !commits || commitsLoadingMore) return;
+    setCommitsLoadingMore(true);
+    api
+      .listCommits(repo, PAGE, commits.length)
+      .then((r) => {
+        setCommits([...commits, ...r.commits]);
+        setCommitsHasMore(r.hasMore);
+      })
+      .catch((e) => setCommitsError(e.message))
+      .finally(() => setCommitsLoadingMore(false));
+  };
 
   const save = async () => {
     if (!draft.name?.trim() || !draft.prompt?.trim()) return;
@@ -98,23 +159,36 @@ export function TaskEditor({
       <div className="row">
         <div className="field">
           <label>base repo (path)</label>
-          <input
-            type="text"
-            value={draft.baseRepo ?? ""}
-            onChange={(e) =>
-              setDraft({ ...draft, baseRepo: e.target.value || null })
-            }
-            placeholder="(blank = empty git init)"
-          />
+          <div className="input-with-button">
+            <input
+              type="text"
+              value={draft.baseRepo ?? ""}
+              onChange={(e) =>
+                setDraft({ ...draft, baseRepo: e.target.value || null })
+              }
+              placeholder="(blank = empty git init)"
+            />
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => setShowBrowser(true)}
+            >
+              browse…
+            </button>
+          </div>
         </div>
         <div className="field">
           <label>base commit (sha)</label>
-          <input
-            type="text"
+          <CommitDropdown
             value={draft.baseCommit ?? ""}
-            onChange={(e) =>
-              setDraft({ ...draft, baseCommit: e.target.value || null })
-            }
+            onChange={(v) => setDraft({ ...draft, baseCommit: v || null })}
+            commits={commits}
+            hasMore={commitsHasMore}
+            loading={commitsLoading}
+            loadingMore={commitsLoadingMore}
+            error={commitsError}
+            onOpen={loadCommitsIfNeeded}
+            onLoadMore={loadMoreCommits}
           />
         </div>
       </div>
@@ -162,6 +236,17 @@ export function TaskEditor({
           </label>
         </div>
       </div>
+
+      {showBrowser && (
+        <DirectoryBrowserPopover
+          initialPath={draft.baseRepo || null}
+          onClose={() => setShowBrowser(false)}
+          onSelect={(p) => {
+            setDraft({ ...draft, baseRepo: p });
+            setShowBrowser(false);
+          }}
+        />
+      )}
     </div>
   );
 }

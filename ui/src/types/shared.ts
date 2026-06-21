@@ -122,6 +122,21 @@ export interface TaskInput {
   judgeEnabled?: boolean;
 }
 
+export interface CommitSummary {
+  sha: string;
+  shortSha: string;
+  subject: string;
+  body: string;
+  authorDate: string;
+  ageSeconds: number;
+}
+
+export interface BrowseDirResponse {
+  path: string;
+  parent: string | null;
+  entries: { name: string; isGitRepo: boolean }[];
+}
+
 export interface RefinedTask {
   name: string;
   prompt: string;
