@@ -199,6 +199,90 @@ test("cancellation kills running children and marks them canceled", async () => 
   }
 });
 
+test("matrix status is 'error' when any cell errors", async () => {
+  const { db, taskId, cleanup } = setup();
+  try {
+    const matrixId = createMatrixRun(db, {
+      taskId,
+      skillIds: [],
+      concurrency: 2,
+    });
+    const cellRunIds: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      cellRunIds.push(
+        createRun(db, {
+          matrixRunId: matrixId,
+          harness: "claude_code",
+          providerId: `p-${i}`,
+          modelId: "m",
+          worktreePath: "",
+        }),
+      );
+    }
+    const m = runMatrix({
+      db,
+      matrixRunId: matrixId,
+      runIds: cellRunIds,
+      concurrency: 2,
+      runOneFn: async ({ runId }) => {
+        // First cell errors, the rest pass.
+        const status = runId === cellRunIds[0] ? "error" : "passed";
+        db.run("UPDATE runs SET status=?, completed_at=? WHERE id = ?", [
+          status,
+          new Date().toISOString(),
+          runId,
+        ]);
+      },
+    });
+    await m.done;
+    expect(getMatrixRun(db, matrixId)?.status).toBe("error");
+  } finally {
+    cleanup();
+  }
+});
+
+test("matrix status is 'completed' when cells fail tests but none error", async () => {
+  const { db, taskId, cleanup } = setup();
+  try {
+    const matrixId = createMatrixRun(db, {
+      taskId,
+      skillIds: [],
+      concurrency: 2,
+    });
+    const cellRunIds: string[] = [];
+    for (let i = 0; i < 2; i++) {
+      cellRunIds.push(
+        createRun(db, {
+          matrixRunId: matrixId,
+          harness: "claude_code",
+          providerId: `p-${i}`,
+          modelId: "m",
+          worktreePath: "",
+        }),
+      );
+    }
+    const m = runMatrix({
+      db,
+      matrixRunId: matrixId,
+      runIds: cellRunIds,
+      concurrency: 2,
+      runOneFn: async ({ runId }) => {
+        // A failed test phase is a legitimate outcome, not a matrix error.
+        const status = runId === cellRunIds[0] ? "failed" : "passed";
+        db.run("UPDATE runs SET status=?, completed_at=? WHERE id = ?", [
+          status,
+          new Date().toISOString(),
+          runId,
+        ]);
+      },
+    });
+    await m.done;
+    expect(getMatrixRun(db, matrixId)?.status).toBe("completed");
+  } finally {
+    cleanup();
+  }
+});
+
 test("concurrency >= cell count: all cells run in parallel (peak == cell count)", async () => {
   const { db, taskId, cleanup } = setup();
   try {

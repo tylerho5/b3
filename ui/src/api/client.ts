@@ -18,6 +18,8 @@ import type {
   RunSegment,
   RecentModelsResponse,
   RoutePinsResponse,
+  CommitSummary,
+  BrowseDirResponse,
 } from "../types/shared";
 
 async function jsonOrThrow<T>(res: Response): Promise<T> {
@@ -77,6 +79,22 @@ export const api = {
         body: JSON.stringify({ draft }),
         signal,
       }),
+    );
+  },
+
+  async browseDir(path?: string): Promise<BrowseDirResponse> {
+    const qs = path ? `?path=${encodeURIComponent(path)}` : "";
+    return jsonOrThrow(await fetch(`/api/fs/browse${qs}`));
+  },
+  async listCommits(
+    repo: string,
+    limit = 10,
+    offset = 0,
+  ): Promise<{ commits: CommitSummary[]; hasMore: boolean }> {
+    return jsonOrThrow(
+      await fetch(
+        `/api/git/commits?repo=${encodeURIComponent(repo)}&limit=${limit}&offset=${offset}`,
+      ),
     );
   },
 

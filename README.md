@@ -144,11 +144,17 @@ cd server && bun test                          # full suite (~60-90s, includes i
 cd server && B3_SKIP_CLI_TESTS=1 bun test      # skip real-CLI tests (~6s, local dev)
 cd server && bun test test/db.test.ts          # single file
 cd server && bunx --bun tsc --noEmit -p .      # typecheck (run from server/, NOT root)
+
+cd ui && bun test                              # UI suite (happy-dom + Testing Library, ~0.5s)
 ```
 
 `B3_SKIP_CLI_TESTS=1` skips the 7 tests that spawn `claude` / `codex` (the same
 ones that auto-skip when the binary isn't on PATH). Use during development to
 keep the loop tight; let the unflagged run gate releases.
+
+The UI suite runs on `bun test` with a `happy-dom` preload — no browser, no
+network. Component tests use `@testing-library/react`; pure logic (route
+resolution, model keys, derived series) is tested directly.
 
 ## Architecture
 

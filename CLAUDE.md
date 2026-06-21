@@ -61,6 +61,16 @@ Integration test gotchas:
 
 Type-checking: Run `tsc` from inside `server/` (or `ui/`), NOT from the repo root. The root tsconfig has no `include` and tsc walks the whole tree, picking up files with mismatched JSX/types options.
 
+### UI tests
+
+```bash
+cd ui && bun test                                       # full UI suite (~0.5s, no network/CLI)
+cd ui && bun test src/hooks/useDerivedSeries.test.ts    # single file
+cd ui && bunx --bun tsc --noEmit -p .                   # typecheck (run from ui/, NOT root)
+```
+
+UI tests run on `bun test` (not vitest). `ui/bunfig.toml` preloads two setup files in order: `test/preload.ts` installs a `happy-dom` window plus the DOM globals React / Testing Library need, then `test/rtl-setup.ts` registers `afterEach(cleanup)` — Testing Library only auto-registers cleanup under Jest/Vitest globals, not `bun:test`, so without it rendered components never unmount and their effects (e.g. `SessionCard`'s 1s ticker) fire outside `act()`. Component tests render via `@testing-library/react`; `Sparkline` (uPlot/canvas) is mocked with `mock.module`. Shared fixtures live in `src/test/factories.ts` (`mockRun`, `mockRunEvents`, `mockMatrixRun`). Pure logic is tested without a render — `useDerivedSeries` exports `deriveSeries()` so its bucketing math is unit-tested directly.
+
 ## UI patterns (visual conventions)
 
 The visual language preserves a consistent set of design tokens. Don't introduce new tokens; reuse the existing ones.
