@@ -86,6 +86,40 @@ test("skips dirs without SKILL.md", () => {
   }
 });
 
+test("skips plugin skills whose SKILL.md is unreadable instead of throwing", () => {
+  const home = makeFakeHome();
+  try {
+    const skillsDir = join(home, ".claude/plugins/cache/p/1.0.0/skills");
+    mkdirSync(skillsDir, { recursive: true });
+    writeSkill(skillsDir, "healthy", { description: "ok" });
+    // SKILL.md exists as a directory: existsSync passes but readFileSync throws,
+    // mirroring a half-cloned temp_git_* plugin cache dir vanishing mid-discovery.
+    mkdirSync(join(skillsDir, "broken", "SKILL.md"), { recursive: true });
+
+    const found = discoverSkills(home);
+    expect(found.map((s) => s.name)).toContain("healthy");
+    expect(found.map((s) => s.name)).not.toContain("broken");
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("skips user skills whose SKILL.md is unreadable instead of throwing", () => {
+  const home = makeFakeHome();
+  try {
+    const skillsDir = join(home, ".claude/skills");
+    mkdirSync(skillsDir, { recursive: true });
+    writeSkill(skillsDir, "healthy", { description: "ok" });
+    mkdirSync(join(skillsDir, "broken", "SKILL.md"), { recursive: true });
+
+    const found = discoverSkills(home);
+    expect(found.map((s) => s.name)).toContain("healthy");
+    expect(found.map((s) => s.name)).not.toContain("broken");
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
 test("source label identifies plugin vs user", () => {
   const home = makeFakeHome();
   try {

@@ -150,7 +150,7 @@ export type RunStatus =
   | "error"
   | "canceled";
 
-export type MatrixRunStatus = "running" | "completed" | "canceled";
+export type MatrixRunStatus = "running" | "completed" | "canceled" | "error";
 
 export interface MatrixEstimate {
   cellsWithHistory: number;

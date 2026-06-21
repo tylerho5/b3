@@ -56,14 +56,12 @@ export function runMatrix(input: RunMatrixInput): MatrixHandle {
     if (canceled) {
       updateMatrixRunStatus(db, matrixRunId, "canceled");
     } else {
-      // Determine final matrix status based on cells:
+      // Determine final matrix status based on cells. A cell "error" is a run
+      // that failed to execute; a "failed" cell (tests didn't pass) is a normal
+      // benchmark outcome and does not make the matrix errored.
       const cells = listRunsForMatrix(db, matrixRunId);
       const hasError = cells.some((c) => c.status === "error");
-      updateMatrixRunStatus(
-        db,
-        matrixRunId,
-        hasError ? "completed" : "completed",
-      );
+      updateMatrixRunStatus(db, matrixRunId, hasError ? "error" : "completed");
     }
   })();
 

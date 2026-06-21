@@ -10,7 +10,7 @@ export type RunStatus =
   | "error"
   | "canceled";
 
-export type MatrixRunStatus = "running" | "completed" | "canceled";
+export type MatrixRunStatus = "running" | "completed" | "canceled" | "error";
 
 export interface MatrixRun {
   id: string;
@@ -157,7 +157,7 @@ export function updateMatrixRunStatus(
   id: string,
   status: MatrixRunStatus,
 ): void {
-  if (status === "completed" || status === "canceled") {
+  if (status === "completed" || status === "canceled" || status === "error") {
     db.run(
       "UPDATE matrix_runs SET status = ?, completed_at = ? WHERE id = ?",
       [status, new Date().toISOString(), id],

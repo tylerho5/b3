@@ -51,13 +51,24 @@ function* skillsIn(
   }
 }
 
+// Reads and parses a skill's SKILL.md frontmatter. Returns null if the file is
+// unreadable — e.g. a half-cloned plugin cache dir that passed the existsSync
+// check during the walk but vanished (or isn't a regular file) by read time.
+function readFrontmatter(skillPath: string): Record<string, string> | null {
+  try {
+    return parseFrontmatter(readFileSync(join(skillPath, "SKILL.md"), "utf-8"));
+  } catch {
+    return null;
+  }
+}
+
 function makeBundle(
   s: { name: string; path: string },
   source: SkillSource,
   sourceLabel: string,
-): SkillBundle {
-  const md = readFileSync(join(s.path, "SKILL.md"), "utf-8");
-  const fm = parseFrontmatter(md);
+): SkillBundle | null {
+  const fm = readFrontmatter(s.path);
+  if (!fm) return null;
   return {
     id: `${source}:${s.name}`,
     name: fm.name ?? s.name,
@@ -141,7 +152,8 @@ export function discoverSkills(home = homedir()): SkillBundle[] {
   const out: SkillBundle[] = [];
 
   for (const s of skillsIn(join(home, ".claude/skills"))) {
-    out.push(makeBundle(s, "user_claude", "user (~/.claude/skills)"));
+    const b = makeBundle(s, "user_claude", "user (~/.claude/skills)");
+    if (b) out.push(b);
   }
 
   const pluginsRoot = join(home, ".claude/plugins/cache");
@@ -170,8 +182,8 @@ export function discoverSkills(home = homedir()): SkillBundle[] {
     }
 
     for (const { skillEntry, pluginName, pluginVersion } of best.values()) {
-      const md = readFileSync(join(skillEntry.path, "SKILL.md"), "utf-8");
-      const fm = parseFrontmatter(md);
+      const fm = readFrontmatter(skillEntry.path);
+      if (!fm) continue;
       const versionSuffix = pluginVersion !== "unknown" ? ` ${pluginVersion}` : "";
       out.push({
         id: `plugin:${pluginName}:${skillEntry.name}`,
@@ -187,11 +199,13 @@ export function discoverSkills(home = homedir()): SkillBundle[] {
   }
 
   for (const s of skillsIn(join(home, ".codex/skills"))) {
-    out.push(makeBundle(s, "user_codex", "user (~/.codex/skills)"));
+    const b = makeBundle(s, "user_codex", "user (~/.codex/skills)");
+    if (b) out.push(b);
   }
 
   for (const s of skillsIn(join(home, ".agents/skills"))) {
-    out.push(makeBundle(s, "user_agents", "user (~/.agents/skills)"));
+    const b = makeBundle(s, "user_agents", "user (~/.agents/skills)");
+    if (b) out.push(b);
   }
 
   return out;
